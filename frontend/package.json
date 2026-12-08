@@ -8,17 +8,24 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --test \"src/**/*.test.js\" \"tests/*.test.js\""
+    "test": "node --test \"src/**/*.test.js\" \"tests/*.test.js\"",
+    "cap:sync": "cap sync android",
+    "cap:open": "cap open android",
+    "cap:run": "cap run android"
   },
   "dependencies": {
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor-community/sqlite": "^8.1.1"
   },
   "devDependencies": {
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
     "oxlint": "^1.79.0",
-    "vite": "^8.2.2"
+    "vite": "^8.2.2",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/android": "^8.6.3"
   }
 }

@@ -1,49 +1,44 @@
 # See My Money
 
-A private, offline money notebook. Record income, expenses and savings (even a ₹10 tea),
-organise them in folders, and see where your money goes. Records stay on the phone.
+See My Money is an offline-first personal money tracker for Android and browser development. It organises data into pages and nested folders, reusable checklists, and Saving Area records. Its three totals are Spend, Received, and Savings.
 
-## Run it
+## Run locally
 
 ```bash
 npm install
-npm run dev        # development
-npm run build      # production build into dist/
-npm run preview    # try the production build (offline support only works here, not in dev)
+npm run dev
+npm test
+npm run build
 ```
 
-## How it works
+## Architecture
 
-| Area | File(s) |
-| --- | --- |
-| Screens (Home, History, Summary, Settings) | `src/views/` |
-| Reusable pieces (forms, folder cards, checklist…) | `src/components/` |
-| **Database access (IndexedDB) — the only file that touches storage** | `src/data/storage.js` |
-| App state; every save is confirmed by the database before "Saved" shows | `src/data/useStore.jsx` |
-| Pure logic: reports, backup validation, data-health checks | `src/data/logic.js` |
-| Money in paise, local-date handling, unique IDs | `src/utils/` |
-| Offline support (service worker + manifest) | `public/sw.js`, `public/manifest.webmanifest` |
+- **Frontend:** React 19 + Vite.
+- **Business logic:** pure JavaScript under `src/domain/`.
+- **Browser / PWA persistence:** IndexedDB.
+- **Native Android persistence:** SQLite through Capacitor and `@capacitor-community/sqlite`.
+- **State contract:** `src/data/useAppStore.jsx` calls the same storage contract on either platform.
 
-### Key rules
-- **Transactions and folders are separate.** Every entry is one record in a flat list; a folder is only a label.
-  Hiding, submitting or restarting a folder never moves or deletes entries.
-- Daily / monthly / yearly folders "start fresh" because they show only entries dated in the current day / month / year.
-- Money is stored as whole **paise** (integers). Dates are local `YYYY-MM-DD` strings, so no timezone shifts.
-- Income, Expense and Saving are always totalled separately. There is no combined balance.
-- Backup files are versioned JSON, fully validated before a restore, and applied in one all-or-nothing transaction.
+The project selects IndexedDB when running in a normal browser and SQLite when running inside a Capacitor native platform. Domain logic and React components do not access either database directly.
 
-### Moving to Android later
-Wrap the built app with Capacitor. Then replace the body of `src/data/storage.js` with an SQLite
-implementation (same `loadAll` / `write` functions). No other file needs to change.
+## Critical data rules
 
-## Run
+- The three financial totals are calculated only from each owner's Saving Area. Checklists and folder catalogues are not counted as transactions.
+- Adding a checklist or folder to a Saving Area creates an independent snapshot according to the existing domain rules.
+- Equal content fingerprints group as the same item; different content remains separate.
+- A folder hierarchy is stored as rows in one `folders` table with a self-reference through `parent_folder_id`.
+- Transaction history retains historical folder/checklist identifiers even when a template is deleted.
+- Checklist template record counts, starting records, recorded transactions, and amount-bearing Saving Area rows remain distinct concepts.
 
-```
-npm install
-npm run dev      # development
-npm test         # domain + integration tests (Node built-in runner)
-npm run lint
-npm run build    # production build; the service worker registers only in production
+## Android setup
+
+The Capacitor configuration is in `capacitor.config.js`. After installing packages, create and sync the native project:
+
+```bash
+npx cap add android       # run once
+npm run build
+npx cap sync android
+npx cap open android
 ```
 
-Data lives in IndexedDB (`see-my-money`). Sample data is imported once, on a genuinely empty database. See `src/data/README.md` and `handoffs/`.
+The APK still needs to be built and tested with Android Studio / Android SDK. See `src/data/README.md` for the SQLite table structure, migration behaviour, and data-preservation notes. The Capacitor package entries are added to `package.json`; run `npm install` once with registry access to refresh `package-lock.json` before using `npm ci`.

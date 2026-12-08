@@ -1,6 +1,8 @@
-// See My Money — IndexedDB persistence.
+// See My Money — browser / PWA IndexedDB persistence adapter.
 //
-// This is the ONLY file that talks to IndexedDB. Exports:
+// This is the ONLY file that talks to IndexedDB. Native Capacitor builds are
+// selected by the lazy platform facade at the bottom and use sqliteStorage.js.
+// Exports:
 //   loadAppState(), saveAppState(nextState)      — the contract API
 //   createStorage(options)                       — same API on an injectable
 //                                                  IndexedDB (used by the tests)
@@ -365,18 +367,80 @@ export function createStorage({
 
 let defaultStorage = null
 
+// Keep the public storage contract synchronous to obtain, but resolve the actual
+// backend lazily. Browser/PWA development keeps IndexedDB. A Capacitor native build
+// selects SQLite without changing React components or domain operations.
+function createPlatformStorage() {
+  let delegatePromise = null
+  let delegateUnsubscribe = null
+  const subscribers = new Set()
+
+  function getDelegate() {
+    if (!delegatePromise) {
+      delegatePromise = (async () => {
+        const { Capacitor } = await import('@capacitor/core')
+        if (Capacitor.isNativePlatform()) {
+          const { createSQLiteStorage } = await import('./sqliteStorage.js')
+          return createSQLiteStorage()
+        }
+        return createStorage()
+      })().catch((error) => {
+        delegatePromise = null
+        throw error
+      })
+    }
+    return delegatePromise
+  }
+
+  function attachExternalListener() {
+    if (delegateUnsubscribe || subscribers.size === 0) return
+    getDelegate().then((delegate) => {
+      if (delegateUnsubscribe || subscribers.size === 0) return
+      delegateUnsubscribe = delegate.onExternalChange?.(() => {
+        for (const callback of [...subscribers]) callback()
+      }) ?? null
+    }).catch(() => {
+      // The first load reports backend errors through the normal app-store status.
+    })
+  }
+
+  return {
+    loadAppState: () => getDelegate().then((delegate) => delegate.loadAppState()),
+    saveAppState: (nextState) => getDelegate().then((delegate) => delegate.saveAppState(nextState)),
+    onExternalChange(callback) {
+      subscribers.add(callback)
+      attachExternalListener()
+      return () => {
+        subscribers.delete(callback)
+        if (subscribers.size === 0 && delegateUnsubscribe) {
+          delegateUnsubscribe()
+          delegateUnsubscribe = null
+        }
+      }
+    },
+    async close() {
+      const delegate = await getDelegate()
+      delegateUnsubscribe?.()
+      delegateUnsubscribe = null
+      subscribers.clear()
+      await delegate.close?.()
+      delegatePromise = null
+    },
+  }
+}
+
 export function getDefaultStorage() {
-  if (!defaultStorage) defaultStorage = createStorage()
+  if (!defaultStorage) defaultStorage = createPlatformStorage()
   return defaultStorage
 }
 
-// Contract API. Resolves with the full AppState (importing the sample data on the very
-// first launch only).
+// Contract API. Resolves with the full AppState using the current platform adapter.
+// Browser first launch imports sample data once; native first launch migrates IDB once.
 export function loadAppState() {
   return getDefaultStorage().loadAppState()
 }
 
-// Contract API. Resolves only after the atomic IndexedDB transaction has committed.
+// Contract API. Resolves only after the active database transaction has committed.
 export function saveAppState(nextState) {
   return getDefaultStorage().saveAppState(nextState)
 }
